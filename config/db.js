@@ -8,6 +8,7 @@ const connectDB = async (mongoUri, dbName) => {
   try {
     await mongoose.connect(mongoUri, {
       dbName: dbName,
+      serverSelectionTimeoutMS: 3000,
     });
     console.log("Connected to MongoDB");
   } catch (err) {

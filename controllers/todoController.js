@@ -1,9 +1,28 @@
+import mongoose from "mongoose";
 import Todo from "../models/todoModel.js";
+import { isDbConnected, memoryTodos } from "../config/memoryStore.js";
 
 const createTodo = async (req, res) => {
-
   try {
-    const savedTodo = await Todo.create({ todo: req.body.todo, userId: req.userId });
+    if (isDbConnected()) {
+      const savedTodo = await Todo.create({
+        todo: req.body.todo,
+        userId: req.userId,
+      });
+      return res
+        .status(201)
+        .json({ message: "Todo created successfully", todo: savedTodo });
+    }
+    if (!req.body.todo) {
+      return res.status(400).json({ message: "Todo text is required" });
+    }
+    const savedTodo = {
+      _id: new mongoose.Types.ObjectId().toString(),
+      userId: String(req.userId),
+      todo: req.body.todo,
+      completed: Boolean(req.body.completed ?? false),
+    };
+    memoryTodos.push(savedTodo);
     res
       .status(201)
       .json({ message: "Todo created successfully", todo: savedTodo });
@@ -15,11 +34,21 @@ const createTodo = async (req, res) => {
 const readTodos = async (req, res) => {
   const { completed } = req.query;
   try {
-    const filter = { userId: req.userId };
-    if (completed !== undefined) {
-      filter.completed = completed === "true";
+    if (isDbConnected()) {
+      const filter = { userId: req.userId };
+      if (completed !== undefined) {
+        filter.completed = completed === "true";
+      }
+      const todos = await Todo.find(filter);
+      return res
+        .status(200)
+        .json({ message: "Todos retrieved successfully", todos: todos });
     }
-    const todos = await Todo.find(filter);
+    const todos = memoryTodos.filter((t) => {
+      if (String(t.userId) !== String(req.userId)) return false;
+      if (completed !== undefined) return t.completed === (completed === "true");
+      return true;
+    });
     res
       .status(200)
       .json({ message: "Todos retrieved successfully", todos: todos });
@@ -31,7 +60,11 @@ const readTodos = async (req, res) => {
 const readTodo = async (req, res) => {
   const { id } = req.params;
   try {
-    const todo = await Todo.findOne({ _id: id, userId: req.userId });
+    const todo = isDbConnected()
+      ? await Todo.findOne({ _id: id, userId: req.userId })
+      : memoryTodos.find(
+          (t) => t._id === id && String(t.userId) === String(req.userId),
+        );
     if (todo) {
       res
         .status(200)
@@ -46,13 +79,24 @@ const readTodo = async (req, res) => {
 
 const updateTodo = async (req, res) => {
   const { id } = req.params;
-  const updateTodo = req.body;
+  const updateData = req.body;
   try {
-    const updatedTodo = await Todo.findOneAndUpdate(
-      { _id: id, userId: req.userId },
-      updateTodo,
-      { new: true }
-    );
+    let updatedTodo = null;
+    if (isDbConnected()) {
+      updatedTodo = await Todo.findOneAndUpdate(
+        { _id: id, userId: req.userId },
+        updateData,
+        { new: true },
+      );
+    } else {
+      const idx = memoryTodos.findIndex(
+        (t) => t._id === id && String(t.userId) === String(req.userId),
+      );
+      if (idx !== -1) {
+        memoryTodos[idx] = { ...memoryTodos[idx], ...updateData, _id: id };
+        updatedTodo = memoryTodos[idx];
+      }
+    }
     if (updatedTodo) {
       res
         .status(200)
@@ -68,7 +112,20 @@ const updateTodo = async (req, res) => {
 const deleteTodo = async (req, res) => {
   const { id } = req.params;
   try {
-    const deletedTodo = await Todo.findOneAndDelete({ _id: id, userId: req.userId } );
+    let deletedTodo = null;
+    if (isDbConnected()) {
+      deletedTodo = await Todo.findOneAndDelete({
+        _id: id,
+        userId: req.userId,
+      });
+    } else {
+      const idx = memoryTodos.findIndex(
+        (t) => t._id === id && String(t.userId) === String(req.userId),
+      );
+      if (idx !== -1) {
+        deletedTodo = memoryTodos.splice(idx, 1)[0];
+      }
+    }
     if (deletedTodo) {
       res
         .status(200)

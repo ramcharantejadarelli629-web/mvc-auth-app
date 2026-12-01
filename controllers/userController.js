@@ -1,6 +1,10 @@
+import mongoose from "mongoose";
 import User from "../models/userModel.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import { isDbConnected, memoryUsers } from "../config/memoryStore.js";
+
+const JWT_SECRET = process.env.JWT_SECRET || "mvc_auth_demo_jwt_secret";
 
 const registerUser = async (req, res) => {
   try {
@@ -8,17 +12,35 @@ const registerUser = async (req, res) => {
     if (!username || !email || !password) {
       return res.status(400).json({ message: "All fields are required" });
     }
-    const existingUser = await User.findOne({ email });
+    if (isDbConnected()) {
+      const existingUser = await User.findOne({ email });
+      if (existingUser) {
+        return res.status(400).json({ message: "User already exists" });
+      }
+
+      const hashedPassword = await bcrypt.hash(password, 10);
+      const newUser = await User.create({
+        username,
+        email,
+        password: hashedPassword,
+      });
+      return res
+        .status(201)
+        .json({ message: "User registered successfully", data: newUser });
+    }
+
+    const existingUser = memoryUsers.find((u) => u.email === email);
     if (existingUser) {
       return res.status(400).json({ message: "User already exists" });
     }
-
     const hashedPassword = await bcrypt.hash(password, 10);
-    const newUser = await User.create({
+    const newUser = {
+      _id: new mongoose.Types.ObjectId().toString(),
       username,
       email,
       password: hashedPassword,
-    });
+    };
+    memoryUsers.push(newUser);
     res
       .status(201)
       .json({ message: "User registered successfully", data: newUser });
@@ -33,7 +55,9 @@ const loginUser = async (req, res) => {
     if (!email || !password) {
       return res.status(401).json({ message: "All fields are required" });
     }
-    const user = await User.findOne({ email });
+    const user = isDbConnected()
+      ? await User.findOne({ email })
+      : memoryUsers.find((u) => u.email === email);
     if (!user) {
       return res.status(401).json({ message: "Invalid email or password" });
     }
@@ -41,7 +65,7 @@ const loginUser = async (req, res) => {
     if (!isPasswordValid) {
       return res.status(401).json({ message: "Invalid email or password" });
     }
-    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, {
+    const token = jwt.sign({ userId: user._id }, JWT_SECRET, {
       expiresIn: "1h",
     });
     res

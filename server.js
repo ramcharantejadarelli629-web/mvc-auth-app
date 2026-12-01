@@ -20,7 +20,15 @@ app.use("/api/v1/todos", todoRoutes);
 app.use("/api/v1/users", userRoutes);
 //Test route
 app.get("/", (req, res) => {
-  res.send("API is running...");
+  res.status(200).json({
+    message: "MVC Auth & Todos API is running...",
+    endpoints: {
+      register: "POST /api/v1/users/register",
+      login: "POST /api/v1/users/login",
+      todos: "GET|POST /api/v1/todos (Bearer token)",
+      todoById: "GET|PUT|DELETE /api/v1/todos/:id (Bearer token)",
+    },
+  });
 });
 
 app.listen(PORT, () => {
